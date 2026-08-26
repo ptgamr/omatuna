@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.ptgamr.omatuna",
+  "name": "OmaTuna",
+  "version": "0.1.0",
+  "author": "ptgamr",
+  "description": "A GuitarTuna-inspired six-string guitar tuner for Omarchy Quattro",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "OmaTuna",
+    "description": "Live six-string guitar tuner",
+    "category": "Audio",
+    "allowMultiple": false
+  }
+}
