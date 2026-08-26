@@ -10,6 +10,12 @@ var STRINGS = [
   { index: 5, note: "E", octave: 4, label: "High E", frequency: 329.6276 }
 ]
 
+var TRACK_MAX_CENTS = 120
+var TRACK_PENDING_CENTS = 35
+var TRACK_ACQUIRE_FRAMES = 2
+var TRACK_SWITCH_FRAMES = 3
+var TRACK_HOLD_FRAMES = 4
+
 function standardStrings() {
   return STRINGS.map(function(value) {
     return {
@@ -55,6 +61,163 @@ function nearestStringIndex(frequency) {
     }
   }
   return bestIndex
+}
+
+function newPitchTracker() {
+  return {
+    stableIndex: -1,
+    frequency: 0,
+    pendingIndex: -1,
+    pendingFrequency: 0,
+    pendingFrames: 0,
+    missedFrames: 0
+  }
+}
+
+function missedPitchTracker(state) {
+  var missed = Number(state.missedFrames || 0) + 1
+  if (missed < TRACK_HOLD_FRAMES) {
+    return {
+      stableIndex: Number(state.stableIndex),
+      frequency: Number(state.frequency || 0),
+      pendingIndex: -1,
+      pendingFrequency: 0,
+      pendingFrames: 0,
+      missedFrames: missed
+    }
+  }
+  return newPitchTracker()
+}
+
+function openStringCandidate(frequency, previousIndex, forcedIndex) {
+  var value = Number(frequency)
+  if (!isFinite(value) || value <= 0) return { valid: false }
+
+  var forced = Number(forcedIndex)
+  var hasForced = isFinite(forced) && forced >= 0 && forced < STRINGS.length
+  var previous = Number(previousIndex)
+  var candidates = []
+
+  for (var index = 0; index < STRINGS.length; index++) {
+    if (hasForced && index !== Math.round(forced)) continue
+    for (var shift = -2; shift <= 2; shift++) {
+      var normalized = value * Math.pow(2, shift)
+      var distance = Math.abs(centsBetween(normalized, STRINGS[index].frequency))
+      if (distance <= TRACK_MAX_CENTS) {
+        candidates.push({
+          index: index,
+          frequency: normalized,
+          distance: distance,
+          shift: shift
+        })
+      }
+    }
+  }
+
+  if (candidates.length === 0) return { valid: false }
+  candidates.sort(function(left, right) {
+    if (Math.abs(left.distance - right.distance) > 0.001)
+      return left.distance - right.distance
+    return Math.abs(left.shift) - Math.abs(right.shift)
+  })
+
+  if (!hasForced && isFinite(previous) && previous >= 0) {
+    for (var candidateIndex = 0; candidateIndex < candidates.length; candidateIndex++) {
+      var previousCandidate = candidates[candidateIndex]
+      if (previousCandidate.index === Math.round(previous)
+          && previousCandidate.distance <= candidates[0].distance + 12) {
+        return {
+          valid: true,
+          index: previousCandidate.index,
+          frequency: previousCandidate.frequency,
+          distance: previousCandidate.distance
+        }
+      }
+    }
+  }
+
+  var best = candidates[0]
+  if (!hasForced && candidates.length > 1) {
+    var runnerUp = candidates[1]
+    if (runnerUp.index !== best.index
+        && Math.abs(runnerUp.distance - best.distance) <= 3
+        && Math.abs(runnerUp.shift) === Math.abs(best.shift)) {
+      return { valid: false, ambiguous: true }
+    }
+  }
+
+  return {
+    valid: true,
+    index: best.index,
+    frequency: best.frequency,
+    distance: best.distance
+  }
+}
+
+function trackOpenString(state, frequency, forcedIndex) {
+  var current = state && typeof state === "object" ? state : newPitchTracker()
+  var forced = Number(forcedIndex)
+  var hasForced = isFinite(forced) && forced >= 0 && forced < STRINGS.length
+  var stableIndex = Number(current.stableIndex)
+
+  if (hasForced && stableIndex !== Math.round(forced)) {
+    current = newPitchTracker()
+    stableIndex = -1
+  }
+
+  var candidate = openStringCandidate(
+    frequency,
+    hasForced ? Math.round(forced) : stableIndex,
+    hasForced ? Math.round(forced) : -1)
+  if (!candidate.valid) return missedPitchTracker(current)
+
+  if (candidate.index === stableIndex && stableIndex >= 0) {
+    return {
+      stableIndex: stableIndex,
+      frequency: candidate.frequency,
+      pendingIndex: -1,
+      pendingFrequency: 0,
+      pendingFrames: 0,
+      missedFrames: 0
+    }
+  }
+
+  var pendingIndex = Number(current.pendingIndex)
+  var pendingFrequency = Number(current.pendingFrequency || 0)
+  var pendingFrames = Number(current.pendingFrames || 0)
+  var continuesPending = candidate.index === pendingIndex
+    && pendingFrequency > 0
+    && Math.abs(centsBetween(candidate.frequency, pendingFrequency))
+       <= TRACK_PENDING_CENTS
+
+  if (continuesPending) {
+    pendingFrames += 1
+  } else {
+    pendingIndex = candidate.index
+    pendingFrequency = candidate.frequency
+    pendingFrames = 1
+  }
+
+  var requiredFrames = stableIndex >= 0 ? TRACK_SWITCH_FRAMES : TRACK_ACQUIRE_FRAMES
+  if (pendingFrames >= requiredFrames) {
+    return {
+      stableIndex: candidate.index,
+      frequency: candidate.frequency,
+      pendingIndex: -1,
+      pendingFrequency: 0,
+      pendingFrames: 0,
+      missedFrames: 0
+    }
+  }
+
+  return {
+    stableIndex: stableIndex,
+    frequency: Number(current.frequency || 0),
+    pendingIndex: pendingIndex,
+    pendingFrequency: pendingFrequency,
+    pendingFrames: pendingFrames,
+    missedFrames: 0
+  }
 }
 
 function measurement(frequency, selectedIndex, autoMode) {

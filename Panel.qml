@@ -24,6 +24,8 @@ Panel {
 
   readonly property bool autoMode: setting("auto", true) !== false
   readonly property int selectedIndex: Model.normalizedStringIndex(setting("stringIndex", 0), 0)
+  property var pitchTracker: Model.newPitchTracker()
+  property real rawFrequency: 0
   property real frequency: 0
   property real inputLevel: 0
   property real clarity: 0
@@ -40,6 +42,19 @@ Panel {
       ? current.note + current.octave + "  ·  "
         + (current.cents > 0 ? "+" : "") + current.cents.toFixed(0) + " CENTS"
       : (autoMode ? "AUTO DETECT" : "STRING " + (selectedIndex + 1)))
+  readonly property string debugStatus: JSON.stringify({
+    opened: root.opened,
+    listening: root.listening,
+    auto: root.autoMode,
+    rawFrequency: root.rawFrequency,
+    frequency: root.frequency,
+    note: root.current.note,
+    octave: root.current.octave,
+    stringIndex: root.current.hasSignal ? root.current.index : -1,
+    pendingIndex: Number(root.pitchTracker.pendingIndex),
+    pendingFrames: Number(root.pitchTracker.pendingFrames),
+    missedFrames: Number(root.pitchTracker.missedFrames)
+  })
 
   function open() {
     root.controller.show()
@@ -76,17 +91,26 @@ Panel {
   }
 
   function toggleAuto() {
+    root.resetPitchTracking()
     persistSettings({ auto: !root.autoMode, stringIndex: root.selectedIndex })
   }
 
   function selectString(index) {
     var normalized = Model.normalizedStringIndex(index, root.selectedIndex)
+    root.resetPitchTracking()
     persistSettings({ auto: false, stringIndex: normalized })
   }
 
   function stepString(delta) {
     var next = (root.selectedIndex + delta + 6) % 6
     selectString(next)
+  }
+
+  function resetPitchTracking() {
+    root.pitchTracker = Model.newPitchTracker()
+    root.rawFrequency = 0
+    root.frequency = 0
+    root.clarity = 0
   }
 
   function startListening() {
@@ -96,9 +120,8 @@ Panel {
     }
     root.restartPending = false
     root.expectedStop = false
-    root.frequency = 0
+    root.resetPitchTracking()
     root.inputLevel = 0
-    root.clarity = 0
     root.errorMessage = ""
     root.listening = true
     captureProcess.command = [
@@ -111,7 +134,7 @@ Panel {
   function stopListening() {
     root.restartPending = false
     root.listening = false
-    root.frequency = 0
+    root.resetPitchTracking()
     root.inputLevel = 0
     if (captureProcess.running) {
       root.expectedStop = true
@@ -126,13 +149,18 @@ Panel {
     if (payload.state === "error") {
       root.errorMessage = payload.message || "Microphone capture failed"
       root.listening = false
-      root.frequency = 0
+      root.resetPitchTracking()
       return
     }
     root.listening = true
-    root.frequency = payload.frequency
+    root.rawFrequency = payload.frequency
     root.inputLevel = payload.level
     root.clarity = payload.clarity
+    root.pitchTracker = Model.trackOpenString(
+      root.pitchTracker,
+      payload.frequency,
+      root.autoMode ? -1 : root.selectedIndex)
+    root.frequency = root.pitchTracker.frequency
   }
 
   Process {
@@ -153,7 +181,7 @@ Panel {
         return
       }
       root.listening = false
-      root.frequency = 0
+      root.resetPitchTracking()
       if (exitCode !== 0 && root.errorMessage === "") {
         var detail = String(captureStderr.text || "").trim()
         root.errorMessage = detail !== "" ? detail.split("\n").slice(-1)[0].slice(-240)

@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
@@ -54,6 +55,9 @@ BarWidget {
     function show(): void { root.open() }
     function hide(): void { root.close() }
     function toggle(): void { root.togglePanel() }
+    function status(): string {
+      return panelLoader.item ? panelLoader.item.debugStatus : "panel unavailable"
+    }
   }
 
   WidgetButton {
