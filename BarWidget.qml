@@ -63,7 +63,7 @@ BarWidget {
     text: "♪"
     fontSize: Style.font.title
     active: root.opened
-    activeColor: "#18d6ad"
+    activeColor: Color.accent
     horizontalMargin: 9
     verticalPadding: 8
     tooltipText: "OmaTuna · Guitar tuner"

@@ -11,7 +11,7 @@ The panel includes:
 - automatic standard-tuning string detection (`E2 A2 D3 G3 B3 E4`)
 - manual string selection from the six headstock buttons
 - an animated ±50-cent pitch gauge with flat/sharp guidance
-- an original vector-drawn wooden headstock with no runtime bitmap dependency
+- a polished transparent headstock asset with realistic wood and hardware
 - a friendly no-microphone/retry state
 - persistent auto/manual mode and selected string
 
@@ -64,4 +64,5 @@ for file in BarWidget.qml Panel.qml components/*.qml; do
 done
 python3 -m unittest discover -s tests -p 'test_*.py'
 node tests/model-test.js
+node tests/theme-contract-test.js
 ```

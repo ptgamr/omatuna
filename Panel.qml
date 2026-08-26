@@ -17,14 +17,10 @@ Panel {
 
   readonly property string helperPath: decodeURIComponent(
     String(Qt.resolvedUrl("helpers/tuner.py")).replace(/^file:\/\//, ""))
-  readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
-  readonly property color contentForeground: bar ? bar.foreground : Color.foreground
-  readonly property color brandAccent: "#18d6ad"
-  readonly property color panelBackground: Qt.darker(Color.popups.background, 1.04)
-  readonly property color secondarySurface: Qt.rgba(
-    root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.10)
-  readonly property color mutedForeground: Qt.rgba(
-    root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.56)
+  readonly property string contentFontFamily: Style.font.family
+  readonly property color contentForeground: Color.popups.text
+  readonly property color contentAccent: Color.accent
+  readonly property color mutedForeground: Util.alpha(Color.popups.text, 0.56)
 
   readonly property bool autoMode: setting("auto", true) !== false
   readonly property int selectedIndex: Model.normalizedStringIndex(setting("stringIndex", 0), 0)
@@ -37,6 +33,13 @@ Panel {
   property string errorMessage: ""
   readonly property var current: Model.measurement(frequency, selectedIndex, autoMode)
   readonly property string statusText: Model.statusText(current, listening, errorMessage)
+  readonly property string statusMode: errorMessage !== "" ? "MICROPHONE"
+    : (current.inTune ? "IN TUNE" : (current.hasSignal ? "ADJUST" : "READY"))
+  readonly property string statusDetail: errorMessage !== "" ? "CLICK TO RETRY"
+    : (current.hasSignal
+      ? current.note + current.octave + "  ·  "
+        + (current.cents > 0 ? "+" : "") + current.cents.toFixed(0) + " CENTS"
+      : (autoMode ? "AUTO DETECT" : "STRING " + (selectedIndex + 1)))
 
   function open() {
     root.controller.show()
@@ -168,7 +171,7 @@ Panel {
     open: root.opened
     centerOnBar: true
     focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(520))
+    contentWidth: panel.fittedContentWidth(Style.space(500))
     contentHeight: panel.fittedContentHeight(tunerColumn.implicitHeight)
 
     PanelKeyCatcher {
@@ -187,12 +190,6 @@ Panel {
         else if (text === "r" || text === "R") root.startListening()
       }
 
-      Rectangle {
-        anchors.fill: parent
-        color: root.panelBackground
-        radius: Style.space(10)
-      }
-
       Flickable {
         id: tunerScroll
         anchors.fill: parent
@@ -209,153 +206,184 @@ Panel {
 
           Item {
             width: parent.width
-            height: Style.space(90)
-
-            Row {
-              anchors.left: parent.left
-              anchors.leftMargin: Style.space(22)
-              anchors.top: parent.top
-              anchors.topMargin: Style.space(16)
-              spacing: 0
-
-              Text {
-                text: "oma"
-                color: root.contentForeground
-                font.family: root.contentFontFamily
-                font.pixelSize: Style.space(31)
-                font.bold: true
-              }
-
-              Text {
-                text: "tuna"
-                color: root.brandAccent
-                font.family: root.contentFontFamily
-                font.pixelSize: Style.space(31)
-                font.bold: true
-              }
-            }
+            height: Style.space(94)
 
             Column {
               anchors.left: parent.left
-              anchors.leftMargin: Style.space(22)
-              anchors.bottom: parent.bottom
-              anchors.bottomMargin: Style.space(10)
-              spacing: 1
+              anchors.leftMargin: Style.space(20)
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(3)
 
               Text {
-                text: "GUITAR · 6 STRING"
+                text: "GUITAR TUNER"
                 textFormat: Text.PlainText
                 color: root.contentForeground
                 font.family: root.contentFontFamily
-                font.pixelSize: Style.font.caption
+                font.pixelSize: Style.font.heading
                 font.bold: true
-                font.letterSpacing: 0.5
+                font.letterSpacing: 1.1
               }
 
               Text {
-                text: "STANDARD  ·  E  A  D  G  B  E"
+                text: "6-STRING  ·  STANDARD"
+                textFormat: Text.PlainText
+                color: root.contentAccent
+                font.family: root.contentFontFamily
+                font.pixelSize: Style.font.caption
+                font.letterSpacing: 0.8
+              }
+
+              Text {
+                text: "E2   A2   D3   G3   B3   E4"
                 textFormat: Text.PlainText
                 color: root.mutedForeground
                 font.family: root.contentFontFamily
-                font.pixelSize: Style.space(10)
-                font.letterSpacing: 0.6
+                font.pixelSize: Style.font.caption
               }
             }
 
             Row {
               anchors.right: parent.right
-              anchors.rightMargin: Style.space(22)
-              anchors.top: parent.top
-              anchors.topMargin: Style.space(24)
-              spacing: Style.space(9)
+              anchors.rightMargin: Style.space(16)
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(6)
 
               Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "AUTO"
+                textFormat: Text.PlainText
                 color: root.autoMode ? root.contentForeground : root.mutedForeground
                 font.family: root.contentFontFamily
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 0.8
               }
 
-              Rectangle {
-                id: autoSwitch
-                width: Style.space(52)
-                height: Style.space(28)
-                radius: height / 2
-                color: root.autoMode ? root.brandAccent : root.secondarySurface
-
-                Behavior on color { ColorAnimation { duration: 140 } }
-
-                Rectangle {
-                  x: root.autoMode ? parent.width - width - 3 : 3
-                  anchors.verticalCenter: parent.verticalCenter
-                  width: parent.height - 6
-                  height: width
-                  radius: width / 2
-                  color: root.autoMode ? "#f8fbfa" : root.mutedForeground
-
-                  Behavior on x {
-                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-                  }
-                }
-
-                MouseArea {
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: root.toggleAuto()
-                }
+              ToggleSwitch {
+                checked: root.autoMode
+                foreground: root.contentForeground
+                accent: root.contentAccent
+                trackHeight: Style.space(22)
+                onToggled: root.toggleAuto()
               }
+            }
+
+            Rectangle {
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              anchors.leftMargin: Style.space(20)
+              anchors.rightMargin: Style.space(20)
+              height: 1
+              color: Util.alpha(root.contentForeground, 0.12)
             }
           }
 
           PitchGauge {
             width: parent.width
-            height: Style.space(190)
+            height: Style.space(184)
             cents: root.current.gaugeCents
             hasSignal: root.current.hasSignal
             inTune: root.current.inTune
             note: root.current.note
             frequency: root.current.frequency
-            accent: root.brandAccent
+            accent: root.contentAccent
             foreground: root.contentForeground
             muted: root.mutedForeground
-            gridColor: Qt.rgba(root.contentForeground.r, root.contentForeground.g,
-                               root.contentForeground.b, 0.075)
             fontFamily: root.contentFontFamily
           }
 
           Item {
             width: parent.width
-            height: Style.space(62)
+            height: Style.space(74)
 
-            Rectangle {
-              anchors.centerIn: parent
-              width: Math.min(parent.width - Style.space(52), statusLabel.implicitWidth + Style.space(52))
-              height: Style.space(46)
-              radius: height / 2
+            BorderSurface {
+              id: statusSurface
+              anchors.fill: parent
+              anchors.leftMargin: Style.space(20)
+              anchors.rightMargin: Style.space(20)
+              anchors.topMargin: Style.space(7)
+              anchors.bottomMargin: Style.space(9)
+              radius: Style.cornerRadius
               color: root.current.inTune
-                ? Qt.rgba(root.brandAccent.r, root.brandAccent.g, root.brandAccent.b, 0.20)
-                : root.secondarySurface
+                ? Style.selectedFillFor(root.contentForeground, root.contentAccent)
+                : Style.normalFillFor(root.contentForeground, root.contentAccent)
+              borderSpec: Border.controlSpec(
+                root.current.inTune ? "selected" : "normal",
+                root.errorMessage !== "" ? Color.urgent : root.contentForeground,
+                root.errorMessage !== "" ? Color.urgent : root.contentAccent,
+                Color.urgent)
 
-              Text {
-                id: statusLabel
-                anchors.centerIn: parent
-                width: Math.min(implicitWidth, parent.width - Style.space(28))
-                text: root.statusText
-                textFormat: Text.PlainText
-                color: root.errorMessage !== "" ? Color.urgent
-                       : (root.current.inTune ? root.brandAccent : root.contentForeground)
-                elide: Text.ElideRight
-                horizontalAlignment: Text.AlignHCenter
-                font.family: root.contentFontFamily
-                font.pixelSize: Style.font.body
+              Column {
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(14)
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(1, parent.width - statusDetailColumn.width - Style.space(48))
+                spacing: Style.space(2)
+
+                Text {
+                  text: root.statusMode
+                  textFormat: Text.PlainText
+                  color: root.errorMessage !== "" ? Color.urgent
+                    : (root.current.inTune
+                      ? Style.selectedStateColor(root.contentForeground, root.contentAccent)
+                      : root.contentAccent)
+                  font.family: root.contentFontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                  font.letterSpacing: 0.9
+                }
+
+                Text {
+                  width: parent.width
+                  text: root.statusText
+                  textFormat: Text.PlainText
+                  color: root.errorMessage !== "" ? Color.urgent : root.contentForeground
+                  elide: Text.ElideRight
+                  font.family: root.contentFontFamily
+                  font.pixelSize: Style.font.body
+                }
+              }
+
+              Column {
+                id: statusDetailColumn
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(14)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(5)
+
+                Text {
+                  anchors.right: parent.right
+                  text: root.statusDetail
+                  textFormat: Text.PlainText
+                  color: root.mutedForeground
+                  font.family: root.contentFontFamily
+                  font.pixelSize: Style.font.caption
+                  font.letterSpacing: 0.4
+                }
+
+                Item {
+                  width: Style.space(92)
+                  height: Style.space(3)
+
+                  Rectangle {
+                    anchors.fill: parent
+                    color: Style.normalFillFor(root.contentForeground, root.contentAccent)
+                    radius: Style.cornerRadius > 0 ? height / 2 : 0
+                  }
+
+                  Rectangle {
+                    width: parent.width * Math.max(0, Math.min(1, root.inputLevel * 5))
+                    height: parent.height
+                    color: root.contentAccent
+                    radius: Style.cornerRadius > 0 ? height / 2 : 0
+                  }
+                }
               }
 
               MouseArea {
                 anchors.fill: parent
                 enabled: root.errorMessage !== ""
+                hoverEnabled: enabled
                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onClicked: root.startListening()
               }
@@ -363,33 +391,29 @@ Panel {
           }
 
           Headstock {
-            width: parent.width - Style.space(36)
-            height: Style.space(315)
+            width: parent.width - Style.space(40)
+            height: Style.space(380)
             anchors.horizontalCenter: parent.horizontalCenter
             activeIndex: root.current.hasSignal ? root.current.index : -1
             selectedIndex: root.selectedIndex
             autoMode: root.autoMode
-            accent: root.brandAccent
+            accent: root.contentAccent
             foreground: root.contentForeground
-            muted: root.mutedForeground
-            idleFill: root.secondarySurface
-            fontFamily: root.contentFontFamily
             onStringPressed: function(index) { root.selectString(index) }
           }
 
           Item {
             width: parent.width
-            height: Style.space(40)
+            height: Style.space(44)
 
             Rectangle {
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: parent.top
-              anchors.leftMargin: Style.space(22)
-              anchors.rightMargin: Style.space(22)
+              anchors.leftMargin: Style.space(20)
+              anchors.rightMargin: Style.space(20)
               height: 1
-              color: Qt.rgba(root.contentForeground.r, root.contentForeground.g,
-                             root.contentForeground.b, 0.08)
+              color: Util.alpha(root.contentForeground, 0.10)
             }
 
             Text {
@@ -398,8 +422,8 @@ Panel {
               textFormat: Text.PlainText
               color: root.mutedForeground
               font.family: root.contentFontFamily
-              font.pixelSize: Style.space(9)
-              font.letterSpacing: 0.7
+              font.pixelSize: Style.font.caption
+              font.letterSpacing: 0.5
             }
           }
         }
