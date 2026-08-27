@@ -45,9 +45,12 @@ Item {
     + Math.max(-50, Math.min(50, displayCents)) / 50 * markerTravel
   readonly property color tunedColor: Style.selectedStateColor(foreground, accent)
   // Converging is visible as colour, not only as a number, so the last few
-  // cents can be found without reading the display.
+  // cents can be found without reading the display. The gradient runs to the
+  // accent rather than to the selected-state colour: themes are free to leave
+  // `selected-color` as `foreground` and carry selection on the fill instead,
+  // which would make the whole gradient invisible.
   readonly property color stateColor: !hasSignal ? muted
-    : blend(foreground, tunedColor, displayCloseness)
+    : blend(foreground, accent, displayCloseness)
 
   Canvas {
     id: grid
@@ -162,24 +165,18 @@ Item {
     // Fills while the reading is held inside the in-tune band, so the wait
     // before the tuner commits is visible rather than a dead pause.
     Item {
+      // An underline along the card's bottom edge, clear of the readout text.
       anchors.bottom: readout.bottom
       anchors.horizontalCenter: parent.horizontalCenter
-      anchors.bottomMargin: Style.space(4)
-      width: readout.width - Style.space(16)
-      height: Math.max(1, Style.space(3))
+      width: readout.width
+      height: Math.max(2, Style.space(3))
+      clip: true
       visible: root.hasSignal && root.lockProgress > 0 && !root.locked
-
-      Rectangle {
-        anchors.fill: parent
-        color: Util.alpha(root.foreground, 0.15)
-        radius: Style.cornerRadius > 0 ? height / 2 : 0
-      }
 
       Rectangle {
         width: parent.width * Math.max(0, Math.min(1, root.lockProgress))
         height: parent.height
-        color: root.tunedColor
-        radius: Style.cornerRadius > 0 ? height / 2 : 0
+        color: root.accent
         Behavior on width {
           NumberAnimation { duration: 80; easing.type: Easing.OutCubic }
         }
