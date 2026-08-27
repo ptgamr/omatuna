@@ -57,5 +57,41 @@ class PitchDetectionTests(unittest.TestCase):
         self.assertEqual(command[-1], "-")
 
 
+class SlidingWindowTests(unittest.TestCase):
+    def test_default_window_resolves_every_standard_string(self):
+        # The sliding window is shorter than a full capture block; low E has
+        # the longest period, so it is the one at risk of losing resolution.
+        for frequency in (82.4069, 110.0, 146.8324, 195.9977, 246.9417, 329.6276):
+            with self.subTest(frequency=frequency):
+                detected, clarity = TUNER.detect_pitch(
+                    sine(frequency, samples=TUNER.DEFAULT_WINDOW))
+                self.assertGreater(clarity, 0.9)
+                self.assertLess(abs(1200 * math.log2(detected / frequency)), 2.0)
+
+    def test_hop_is_shorter_than_window_so_analysis_overlaps(self):
+        self.assertLess(TUNER.DEFAULT_HOP, TUNER.DEFAULT_WINDOW)
+
+    def test_default_update_rate_is_at_least_twenty_per_second(self):
+        updates = TUNER.DEFAULT_RATE / TUNER.DEFAULT_HOP
+        self.assertGreaterEqual(updates, 20.0)
+
+    def test_ready_message_publishes_the_frame_interval(self, ):
+        import contextlib
+        import io
+        import json as json_module
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            TUNER.emit("ready", interval=TUNER.DEFAULT_HOP / TUNER.DEFAULT_RATE)
+        payload = json_module.loads(buffer.getvalue())
+        self.assertEqual(payload["state"], "ready")
+        self.assertAlmostEqual(payload["interval"], 2_048 / 48_000, places=3)
+
+    def test_argument_clamping_keeps_hop_within_the_window(self):
+        args = TUNER.build_parser().parse_args(
+            ["listen", "--window-samples", "4096", "--hop-samples", "99999"])
+        window = max(2_048, min(16_384, args.window_samples))
+        self.assertEqual(max(256, min(window, args.hop_samples)), window)
+
+
 if __name__ == "__main__":
     unittest.main()

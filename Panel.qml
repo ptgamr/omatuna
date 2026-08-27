@@ -126,7 +126,7 @@ Panel {
     root.listening = true
     captureProcess.command = [
       "python3", root.helperPath, "listen", "--rate", "48000",
-      "--chunk-samples", "8192"
+      "--window-samples", "4096", "--hop-samples", "2048"
     ]
     captureProcess.running = true
   }

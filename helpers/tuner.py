@@ -17,7 +17,8 @@ from typing import BinaryIO, Sequence
 
 
 DEFAULT_RATE = 48_000
-DEFAULT_CHUNK = 8_192
+DEFAULT_WINDOW = 4_096
+DEFAULT_HOP = 2_048
 MIN_FREQUENCY = 65.0
 MAX_FREQUENCY = 420.0
 SILENCE_RMS = 0.006
@@ -28,13 +29,15 @@ _recorder: subprocess.Popen[bytes] | None = None
 
 
 def emit(state: str, *, frequency: float = 0.0, level: float = 0.0,
-         clarity: float = 0.0, message: str = "") -> None:
+         clarity: float = 0.0, message: str = "", interval: float = 0.0) -> None:
     payload = {
         "state": state,
         "frequency": round(max(0.0, frequency), 3),
         "level": round(max(0.0, min(1.0, level)), 4),
         "clarity": round(max(0.0, min(1.0, clarity)), 4),
     }
+    if interval > 0:
+        payload["interval"] = round(interval, 4)
     if message:
         payload["message"] = message[:240]
     print(json.dumps(payload, separators=(",", ":")), flush=True)
@@ -158,7 +161,14 @@ def stop_handler(_signum: int, _frame: object) -> None:
         _recorder.terminate()
 
 
-def listen(rate: int = DEFAULT_RATE, chunk_samples: int = DEFAULT_CHUNK) -> int:
+def listen(rate: int = DEFAULT_RATE, window_samples: int = DEFAULT_WINDOW,
+           hop_samples: int = DEFAULT_HOP) -> int:
+    """Stream a pitch reading every `hop_samples`, analysing a sliding window.
+
+    Analysing overlapping windows decouples the update rate from the amount of
+    audio each estimate needs, so the gauge can move at a rate a player reads
+    as continuous instead of stepping once per capture block.
+    """
     global _recorder, _stopping
     _stopping = False
     if not shutil.which("pw-record"):
@@ -180,15 +190,22 @@ def listen(rate: int = DEFAULT_RATE, chunk_samples: int = DEFAULT_CHUNK) -> int:
         return 2
 
     assert _recorder.stdout is not None
-    emit("ready")
+    emit("ready", interval=hop_samples / rate)
+    window: list[float] = []
     try:
         while not _stopping:
-            data = read_exact(_recorder.stdout, chunk_samples * 2)
-            if len(data) < chunk_samples * 2:
+            data = read_exact(_recorder.stdout, hop_samples * 2)
+            if len(data) < hop_samples * 2:
                 break
-            samples = pcm16_samples(data)
-            level = signal_level(samples)
-            frequency, clarity = detect_pitch(samples, rate)
+            window.extend(pcm16_samples(data))
+            if len(window) > window_samples:
+                del window[:len(window) - window_samples]
+            if len(window) < window_samples:
+                continue
+            # Meter the newest hop so the level bar tracks playing dynamics
+            # rather than lagging across the whole analysis window.
+            level = signal_level(window[-hop_samples:])
+            frequency, clarity = detect_pitch(window, rate)
             if frequency > 0:
                 if recent:
                     median = statistics.median(recent)
@@ -227,7 +244,8 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     listen_parser = subparsers.add_parser("listen", help="stream JSON pitch readings")
     listen_parser.add_argument("--rate", type=int, default=DEFAULT_RATE)
-    listen_parser.add_argument("--chunk-samples", type=int, default=DEFAULT_CHUNK)
+    listen_parser.add_argument("--window-samples", type=int, default=DEFAULT_WINDOW)
+    listen_parser.add_argument("--hop-samples", type=int, default=DEFAULT_HOP)
     return parser
 
 
@@ -235,8 +253,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "listen":
         rate = max(8_000, min(96_000, args.rate))
-        chunk = max(2_048, min(16_384, args.chunk_samples))
-        return listen(rate, chunk)
+        window = max(2_048, min(16_384, args.window_samples))
+        hop = max(256, min(window, args.hop_samples))
+        return listen(rate, window, hop)
     return 2
 
 
