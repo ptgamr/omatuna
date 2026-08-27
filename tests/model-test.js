@@ -34,38 +34,57 @@ assert.ok(Math.abs(heldHighE.frequency - 329.6) < 0.01)
 assert.equal(context.openStringCandidate(82.4, -1, -1).index, 0)
 assert.equal(context.openStringCandidate(82.4, 5, -1).index, 5)
 
+// Tracking is expressed in milliseconds, so these feed a frame interval and
+// assert on elapsed time. `feed` returns how long the run took.
+const FRAME = 40
+function feed(tracker, frequency, ms, forced) {
+  const frames = Math.round(ms / FRAME)
+  for (let i = 0; i < frames; i++)
+    tracker = context.trackOpenString(
+      tracker, frequency, forced === undefined ? -1 : forced, FRAME)
+  return tracker
+}
+
 let tracker = context.newPitchTracker()
-tracker = context.trackOpenString(tracker, 220.2, -1)
-assert.equal(tracker.frequency, 0)
-tracker = context.trackOpenString(tracker, 219.9, -1)
-assert.equal(tracker.stableIndex, 1)
+tracker = context.trackOpenString(tracker, 220.2, -1, FRAME)
+assert.equal(tracker.frequency, 0, "one frame is not enough to acquire")
+tracker = feed(tracker, 219.9, 120)
+assert.equal(tracker.stableIndex, 1, "acquires within the acquire window")
 assert.ok(Math.abs(tracker.frequency - 109.95) < 0.01)
 
-tracker = context.trackOpenString(tracker, 0, -1)
-tracker = context.trackOpenString(tracker, 0, -1)
-tracker = context.trackOpenString(tracker, 0, -1)
-assert.equal(tracker.stableIndex, 1)
-tracker = context.trackOpenString(tracker, 0, -1)
-assert.equal(tracker.stableIndex, -1)
-assert.equal(tracker.frequency, 0)
+// A note that has decayed away is held briefly, then released.
+let decaying = feed(tracker, 0, 400)
+assert.equal(decaying.stableIndex, 1, "holds through a short dropout")
+decaying = feed(decaying, 0, 400)
+assert.equal(decaying.stableIndex, -1, "releases once the hold expires")
+assert.equal(decaying.frequency, 0)
+
+// The same behaviour must hold at a different frame rate. At 4x the interval
+// the hold is reached in a quarter of the frames but the same wall time.
+let slow = context.newPitchTracker()
+for (let i = 0; i < 4; i++) slow = context.trackOpenString(slow, 110, -1, 160)
+assert.equal(slow.stableIndex, 1, "acquire threshold is rate-independent")
+for (let i = 0; i < 2; i++) slow = context.trackOpenString(slow, 0, -1, 160)
+assert.equal(slow.stableIndex, 1, "320ms of silence is still inside the hold")
+for (let i = 0; i < 3; i++) slow = context.trackOpenString(slow, 0, -1, 160)
+assert.equal(slow.stableIndex, -1, "800ms of silence releases at any rate")
 
 let highETracker = context.newPitchTracker()
-highETracker = context.trackOpenString(highETracker, 164.5, -1)
+highETracker = context.trackOpenString(highETracker, 164.5, -1, FRAME)
 assert.equal(highETracker.frequency, 0)
-highETracker = context.trackOpenString(highETracker, 329.2, -1)
-highETracker = context.trackOpenString(highETracker, 329.1, -1)
+highETracker = feed(highETracker, 329.2, 120)
 assert.equal(highETracker.stableIndex, 5)
-highETracker = context.trackOpenString(highETracker, 164.5, -1)
+highETracker = context.trackOpenString(highETracker, 164.5, -1, FRAME)
 assert.equal(highETracker.stableIndex, 5)
 assert.ok(Math.abs(highETracker.frequency - 329) < 0.01)
-highETracker = context.trackOpenString(highETracker, 82.25, -1)
+highETracker = context.trackOpenString(highETracker, 82.25, -1, FRAME)
 assert.equal(highETracker.stableIndex, 5)
 assert.ok(Math.abs(highETracker.frequency - 329) < 0.01)
 
+// Pitch that keeps sliding never settles into a pending candidate.
 let unstableSpeech = context.newPitchTracker()
-unstableSpeech = context.trackOpenString(unstableSpeech, 236, -1)
-unstableSpeech = context.trackOpenString(unstableSpeech, 242, -1)
-unstableSpeech = context.trackOpenString(unstableSpeech, 252, -1)
+for (const value of [236, 242, 252, 262, 273])
+  unstableSpeech = context.trackOpenString(unstableSpeech, value, -1, FRAME)
 assert.equal(unstableSpeech.frequency, 0)
 
 const exact = context.measurement(110, 0, true)
@@ -90,6 +109,13 @@ assert.equal(context.statusText(null, false, ""), "Tuner paused")
 const parsed = context.parseCaptureLine('{"state":"listening","frequency":110,"level":0.2,"clarity":0.9}')
 assert.equal(parsed.frequency, 110)
 assert.equal(parsed.state, "listening")
+assert.equal(parsed.intervalMs, 0, "a line without an interval reports unknown")
+assert.equal(
+  context.parseCaptureLine('{"state":"ready","interval":0.0427}').intervalMs,
+  42.7)
+assert.equal(
+  context.parseCaptureLine('{"state":"ready","interval":9}').intervalMs,
+  0, "an implausible interval is rejected rather than trusted")
 assert.equal(context.parseCaptureLine("not json"), null)
 assert.equal(context.parseCaptureLine('{"state":"listening","frequency":9999}'), null)
 assert.equal(context.parseCaptureLine("x".repeat(2049)), null)

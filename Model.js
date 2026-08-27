@@ -12,9 +12,15 @@ var STRINGS = [
 
 var TRACK_MAX_CENTS = 120
 var TRACK_PENDING_CENTS = 35
-var TRACK_ACQUIRE_FRAMES = 2
-var TRACK_SWITCH_FRAMES = 3
-var TRACK_HOLD_FRAMES = 4
+
+// Tracking thresholds are durations, not frame counts: the capture helper's
+// frame rate is a tuning knob, and frame-counted thresholds silently change
+// meaning whenever it moves. Every caller passes the frame interval it is
+// actually receiving, so these read the same at any rate.
+var TRACK_ACQUIRE_MS = 120
+var TRACK_SWITCH_MS = 200
+var TRACK_HOLD_MS = 600
+var DEFAULT_FRAME_MS = 1000 * 2048 / 48000
 
 function standardStrings() {
   return STRINGS.map(function(value) {
@@ -30,6 +36,16 @@ function standardStrings() {
 
 function clamp(value, low, high) {
   return Math.max(low, Math.min(high, value))
+}
+
+function defaultFrameMs() {
+  return DEFAULT_FRAME_MS
+}
+
+function frameInterval(frameMs) {
+  var interval = Number(frameMs)
+  if (!isFinite(interval) || interval <= 0) return DEFAULT_FRAME_MS
+  return clamp(interval, 1, 500)
 }
 
 function normalizedStringIndex(value, fallback) {
@@ -69,21 +85,21 @@ function newPitchTracker() {
     frequency: 0,
     pendingIndex: -1,
     pendingFrequency: 0,
-    pendingFrames: 0,
-    missedFrames: 0
+    pendingMs: 0,
+    missedMs: 0
   }
 }
 
-function missedPitchTracker(state) {
-  var missed = Number(state.missedFrames || 0) + 1
-  if (missed < TRACK_HOLD_FRAMES) {
+function missedPitchTracker(state, frameMs) {
+  var missed = Number(state.missedMs || 0) + frameInterval(frameMs)
+  if (missed < TRACK_HOLD_MS) {
     return {
       stableIndex: Number(state.stableIndex),
       frequency: Number(state.frequency || 0),
       pendingIndex: -1,
       pendingFrequency: 0,
-      pendingFrames: 0,
-      missedFrames: missed
+      pendingMs: 0,
+      missedMs: missed
     }
   }
   return newPitchTracker()
@@ -154,8 +170,9 @@ function openStringCandidate(frequency, previousIndex, forcedIndex) {
   }
 }
 
-function trackOpenString(state, frequency, forcedIndex) {
+function trackOpenString(state, frequency, forcedIndex, frameMs) {
   var current = state && typeof state === "object" ? state : newPitchTracker()
+  var interval = frameInterval(frameMs)
   var forced = Number(forcedIndex)
   var hasForced = isFinite(forced) && forced >= 0 && forced < STRINGS.length
   var stableIndex = Number(current.stableIndex)
@@ -169,7 +186,7 @@ function trackOpenString(state, frequency, forcedIndex) {
     frequency,
     hasForced ? Math.round(forced) : stableIndex,
     hasForced ? Math.round(forced) : -1)
-  if (!candidate.valid) return missedPitchTracker(current)
+  if (!candidate.valid) return missedPitchTracker(current, interval)
 
   if (candidate.index === stableIndex && stableIndex >= 0) {
     return {
@@ -177,36 +194,36 @@ function trackOpenString(state, frequency, forcedIndex) {
       frequency: candidate.frequency,
       pendingIndex: -1,
       pendingFrequency: 0,
-      pendingFrames: 0,
-      missedFrames: 0
+      pendingMs: 0,
+      missedMs: 0
     }
   }
 
   var pendingIndex = Number(current.pendingIndex)
   var pendingFrequency = Number(current.pendingFrequency || 0)
-  var pendingFrames = Number(current.pendingFrames || 0)
+  var pendingMs = Number(current.pendingMs || 0)
   var continuesPending = candidate.index === pendingIndex
     && pendingFrequency > 0
     && Math.abs(centsBetween(candidate.frequency, pendingFrequency))
        <= TRACK_PENDING_CENTS
 
   if (continuesPending) {
-    pendingFrames += 1
+    pendingMs += interval
   } else {
     pendingIndex = candidate.index
     pendingFrequency = candidate.frequency
-    pendingFrames = 1
+    pendingMs = interval
   }
 
-  var requiredFrames = stableIndex >= 0 ? TRACK_SWITCH_FRAMES : TRACK_ACQUIRE_FRAMES
-  if (pendingFrames >= requiredFrames) {
+  var requiredMs = stableIndex >= 0 ? TRACK_SWITCH_MS : TRACK_ACQUIRE_MS
+  if (pendingMs >= requiredMs) {
     return {
       stableIndex: candidate.index,
       frequency: candidate.frequency,
       pendingIndex: -1,
       pendingFrequency: 0,
-      pendingFrames: 0,
-      missedFrames: 0
+      pendingMs: 0,
+      missedMs: 0
     }
   }
 
@@ -215,8 +232,8 @@ function trackOpenString(state, frequency, forcedIndex) {
     frequency: Number(current.frequency || 0),
     pendingIndex: pendingIndex,
     pendingFrequency: pendingFrequency,
-    pendingFrames: pendingFrames,
-    missedFrames: 0
+    pendingMs: pendingMs,
+    missedMs: 0
   }
 }
 
@@ -284,11 +301,19 @@ function parseCaptureLine(line) {
   if (!isFinite(level) || level < 0 || level > 1) return null
   if (!isFinite(clarity) || clarity < 0 || clarity > 1) return null
 
+  // The helper reports its frame interval in seconds; everything downstream
+  // reasons in milliseconds. Zero means "unknown", and callers fall back to
+  // DEFAULT_FRAME_MS.
+  var interval = Number(payload.interval || 0)
+  var intervalMs = (isFinite(interval) && interval > 0 && interval <= 0.5)
+    ? interval * 1000 : 0
+
   return {
     state: state,
     frequency: frequency,
     level: level,
     clarity: clarity,
+    intervalMs: intervalMs,
     message: String(payload.message || "").slice(0, 240)
   }
 }

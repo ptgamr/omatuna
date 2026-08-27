@@ -25,6 +25,9 @@ Panel {
   readonly property bool autoMode: setting("auto", true) !== false
   readonly property int selectedIndex: Model.normalizedStringIndex(setting("stringIndex", 0), 0)
   property var pitchTracker: Model.newPitchTracker()
+  // Reported by the capture helper's ready message so every time-based
+  // threshold stays correct if the helper's window/hop is ever retuned.
+  property real frameMs: Model.defaultFrameMs()
   property real rawFrequency: 0
   property real frequency: 0
   property real inputLevel: 0
@@ -51,9 +54,10 @@ Panel {
     note: root.current.note,
     octave: root.current.octave,
     stringIndex: root.current.hasSignal ? root.current.index : -1,
+    frameMs: Math.round(root.frameMs * 10) / 10,
     pendingIndex: Number(root.pitchTracker.pendingIndex),
-    pendingFrames: Number(root.pitchTracker.pendingFrames),
-    missedFrames: Number(root.pitchTracker.missedFrames)
+    pendingMs: Math.round(Number(root.pitchTracker.pendingMs)),
+    missedMs: Math.round(Number(root.pitchTracker.missedMs))
   })
 
   function open() {
@@ -120,6 +124,7 @@ Panel {
     }
     root.restartPending = false
     root.expectedStop = false
+    root.frameMs = Model.defaultFrameMs()
     root.resetPitchTracking()
     root.inputLevel = 0
     root.errorMessage = ""
@@ -152,6 +157,7 @@ Panel {
       root.resetPitchTracking()
       return
     }
+    if (payload.intervalMs > 0) root.frameMs = payload.intervalMs
     root.listening = true
     root.rawFrequency = payload.frequency
     root.inputLevel = payload.level
@@ -159,7 +165,8 @@ Panel {
     root.pitchTracker = Model.trackOpenString(
       root.pitchTracker,
       payload.frequency,
-      root.autoMode ? -1 : root.selectedIndex)
+      root.autoMode ? -1 : root.selectedIndex,
+      root.frameMs)
     root.frequency = root.pitchTracker.frequency
   }
 
