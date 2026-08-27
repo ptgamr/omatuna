@@ -25,6 +25,7 @@ Panel {
   readonly property bool autoMode: setting("auto", true) !== false
   readonly property int selectedIndex: Model.normalizedStringIndex(setting("stringIndex", 0), 0)
   property var pitchTracker: Model.newPitchTracker()
+  property var pitchSmoother: Model.newPitchSmoother()
   // Reported by the capture helper's ready message so every time-based
   // threshold stays correct if the helper's window/hop is ever retuned.
   property real frameMs: Model.defaultFrameMs()
@@ -112,6 +113,7 @@ Panel {
 
   function resetPitchTracking() {
     root.pitchTracker = Model.newPitchTracker()
+    root.pitchSmoother = Model.newPitchSmoother()
     root.rawFrequency = 0
     root.frequency = 0
     root.clarity = 0
@@ -167,7 +169,9 @@ Panel {
       payload.frequency,
       root.autoMode ? -1 : root.selectedIndex,
       root.frameMs)
-    root.frequency = root.pitchTracker.frequency
+    root.pitchSmoother = Model.smoothFrequency(
+      root.pitchSmoother, root.pitchTracker.frequency, root.frameMs)
+    root.frequency = root.pitchSmoother.frequency
   }
 
   Process {

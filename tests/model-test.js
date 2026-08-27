@@ -87,6 +87,59 @@ for (const value of [236, 242, 252, 262, 273])
   unstableSpeech = context.trackOpenString(unstableSpeech, value, -1, FRAME)
 assert.equal(unstableSpeech.frequency, 0)
 
+// --- adaptive smoothing -----------------------------------------------------
+
+function centsOff(frequency, reference) {
+  return Math.abs(context.centsBetween(frequency, reference))
+}
+
+// Jitter around a held pitch is what makes the last few cents hard to find,
+// so it has to be attenuated hard.
+let jitter = { frequency: 110 }
+let worstDeviation = 0
+for (let i = 0; i < 40; i++) {
+  const noisy = 110 * Math.pow(2, (i % 2 ? 4 : -4) / 1200)
+  jitter = context.smoothFrequency(jitter, noisy, FRAME)
+  if (i > 10) worstDeviation = Math.max(worstDeviation, centsOff(jitter.frequency, 110))
+}
+assert.ok(worstDeviation < 1, `+-4c jitter should settle under 1c, got ${worstDeviation}`)
+
+// A real move must not pay for that smoothing: past the snap threshold the
+// filter gets out of the way entirely.
+const target = 110 * Math.pow(2, 100 / 1200)
+const snapped = context.smoothFrequency({ frequency: 110 }, target, FRAME)
+assert.ok(centsOff(snapped.frequency, target) < 0.01,
+  "a 100c move should snap within one frame")
+
+// Settling time is wall time, not frame count.
+for (const interval of [21, 42.67, 85]) {
+  const goal = 110 * Math.pow(2, 20 / 1200)
+  let state = { frequency: 110 }
+  let frames = 0
+  while (centsOff(state.frequency, goal) > 1 && frames < 500) {
+    state = context.smoothFrequency(state, goal, interval)
+    frames++
+  }
+  const elapsed = frames * interval
+  assert.ok(elapsed > 250 && elapsed < 700,
+    `20c move should settle in ~0.4s at ${interval}ms frames, took ${elapsed}ms`)
+}
+
+// Smoothing happens in the log domain, so an equal musical step advances by
+// an equal musical amount on any string.
+const lowStep = context.smoothFrequency({ frequency: 82.4069 },
+  82.4069 * Math.pow(2, 20 / 1200), FRAME)
+const highStep = context.smoothFrequency({ frequency: 329.6276 },
+  329.6276 * Math.pow(2, 20 / 1200), FRAME)
+assert.ok(Math.abs(context.centsBetween(lowStep.frequency, 82.4069)
+  - context.centsBetween(highStep.frequency, 329.6276)) < 0.01,
+  "an equal cents move should smooth equally across the range")
+
+// Losing the signal clears the filter rather than dragging a stale value in.
+assert.equal(context.smoothFrequency({ frequency: 110 }, 0, FRAME).frequency, 0)
+assert.equal(context.smoothFrequency(null, 110, FRAME).frequency, 110,
+  "the first reading is adopted outright")
+
 const exact = context.measurement(110, 0, true)
 assert.equal(exact.index, 1)
 assert.equal(exact.note, "A")

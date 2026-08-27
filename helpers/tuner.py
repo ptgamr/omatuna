@@ -24,6 +24,11 @@ MAX_FREQUENCY = 420.0
 SILENCE_RMS = 0.006
 YIN_THRESHOLD = 0.16
 
+# Just wide enough to drop a single octave-flipped estimate. Steadying the
+# reading is the consumer's job: a median long enough to be smooth is also
+# long enough to be laggy, and it cannot tell a jitter from a real move.
+MEDIAN_WINDOW = 3
+
 _stopping = False
 _recorder: subprocess.Popen[bytes] | None = None
 
@@ -177,7 +182,7 @@ def listen(rate: int = DEFAULT_RATE, window_samples: int = DEFAULT_WINDOW,
 
     signal.signal(signal.SIGTERM, stop_handler)
     signal.signal(signal.SIGINT, stop_handler)
-    recent: deque[float] = deque(maxlen=5)
+    recent: deque[float] = deque(maxlen=MEDIAN_WINDOW)
 
     try:
         _recorder = subprocess.Popen(

@@ -22,6 +22,13 @@ var TRACK_SWITCH_MS = 200
 var TRACK_HOLD_MS = 600
 var DEFAULT_FRAME_MS = 1000 * 2048 / 48000
 
+// Smoothing is adaptive rather than a fixed average. A fixed filter has to
+// choose between a steady needle and a responsive one; this one is heavy
+// while the pitch holds still — which is exactly when you are hunting for the
+// last few cents — and opens up to pass a real move through untouched.
+var SMOOTH_TIME_MS = 160
+var SMOOTH_SNAP_CENTS = 45
+
 function standardStrings() {
   return STRINGS.map(function(value) {
     return {
@@ -235,6 +242,33 @@ function trackOpenString(state, frequency, forcedIndex, frameMs) {
     pendingMs: pendingMs,
     missedMs: 0
   }
+}
+
+function newPitchSmoother() {
+  return { frequency: 0 }
+}
+
+function smoothingAlpha(deltaCents, frameMs) {
+  var interval = frameInterval(frameMs)
+  // Frame-rate corrected, so SMOOTH_TIME_MS is a real time constant.
+  var steady = 1 - Math.exp(-interval / SMOOTH_TIME_MS)
+  var magnitude = clamp(Math.abs(Number(deltaCents) || 0) / SMOOTH_SNAP_CENTS, 0, 1)
+  return clamp(steady + (1 - steady) * magnitude * magnitude, 0, 1)
+}
+
+function smoothFrequency(state, frequency, frameMs) {
+  var current = state && typeof state === "object" ? state : newPitchSmoother()
+  var value = Number(frequency)
+  if (!isFinite(value) || value <= 0) return newPitchSmoother()
+
+  var previous = Number(current.frequency || 0)
+  if (!isFinite(previous) || previous <= 0) return { frequency: value }
+
+  var delta = centsBetween(value, previous)
+  var alpha = smoothingAlpha(delta, frameMs)
+  // Interpolate in the log domain so one alpha means the same musical step
+  // on the low E as it does on the high E.
+  return { frequency: previous * Math.pow(2, (delta * alpha) / 1200) }
 }
 
 function measurement(frequency, selectedIndex, autoMode) {
