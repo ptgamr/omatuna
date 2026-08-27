@@ -217,6 +217,45 @@ assert.equal(context.measurement(0, 1, false).closeness, 0)
 assert.equal(context.measurement(110 * Math.pow(2, 4 / 1200), 1, false).inTune, true)
 assert.equal(context.measurement(110 * Math.pow(2, 6 / 1200), 1, false).inTune, false)
 
+// --- session progress -------------------------------------------------------
+
+let progress = context.newTuningProgress()
+assert.equal(context.tunedCount(progress), 0)
+assert.equal(context.allTuned(progress), false)
+assert.equal(context.nextUntunedIndex(progress, -1), 0)
+
+progress = context.markTuned(progress, 0)
+assert.equal(context.isTuned(progress, 0), true)
+assert.equal(context.tunedCount(progress), 1)
+// Hands over the next string rather than sitting on the finished one.
+assert.equal(context.nextUntunedIndex(progress, 0), 1)
+
+// Progress is immutable, so a stale copy cannot leak back into the panel.
+const before = context.newTuningProgress()
+context.markTuned(before, 3)
+assert.equal(context.isTuned(before, 3), false)
+
+// Skipping around still finds work, wrapping past the end.
+progress = context.markTuned(progress, 1)
+progress = context.markTuned(progress, 2)
+progress = context.markTuned(progress, 4)
+progress = context.markTuned(progress, 5)
+assert.equal(context.nextUntunedIndex(progress, 5), 3, "wraps to find the gap")
+assert.equal(context.tunedCount(progress), 5)
+assert.equal(context.allTuned(progress), false)
+
+progress = context.markTuned(progress, 3)
+assert.equal(context.allTuned(progress), true)
+assert.equal(context.nextUntunedIndex(progress, 0), -1, "nothing left to hand over")
+
+progress = context.clearTuned(progress, 2)
+assert.equal(context.tunedCount(progress), 5)
+assert.equal(context.nextUntunedIndex(progress, 0), 2)
+
+// Out-of-range indices are ignored rather than corrupting the set.
+assert.equal(context.tunedCount(context.markTuned(progress, 9)), 5)
+assert.equal(context.isTuned(progress, -1), false)
+
 const parsed = context.parseCaptureLine('{"state":"listening","frequency":110,"level":0.2,"clarity":0.9}')
 assert.equal(parsed.frequency, 110)
 assert.equal(parsed.state, "listening")

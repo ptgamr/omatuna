@@ -27,6 +27,8 @@ Panel {
   property var pitchTracker: Model.newPitchTracker()
   property var pitchSmoother: Model.newPitchSmoother()
   property var tuneLock: Model.newTuneLock()
+  // Session-scoped, not persisted: a tuning pass belongs to one sitting.
+  property var tuningProgress: Model.newTuningProgress()
   // Reported by the capture helper's ready message so every time-based
   // threshold stays correct if the helper's window/hop is ever retuned.
   property real frameMs: Model.defaultFrameMs()
@@ -41,15 +43,20 @@ Panel {
   readonly property var current: Model.measurement(frequency, selectedIndex, autoMode)
   readonly property string statusText: Model.statusText(current, listening, errorMessage)
   readonly property bool locked: tuneLock.locked === true
+  readonly property int tunedCount: Model.tunedCount(tuningProgress)
+  readonly property bool allTuned: Model.allTuned(tuningProgress)
   readonly property string statusMode: errorMessage !== "" ? "MICROPHONE"
-    : (locked ? "IN TUNE"
-      : (current.inTune ? "HOLD IT"
-        : (current.hasSignal ? "ADJUST" : "READY")))
+    : (allTuned ? "ALL STRINGS TUNED"
+      : (locked ? "IN TUNE"
+        : (current.inTune ? "HOLD IT"
+          : (current.hasSignal ? "ADJUST" : "READY"))))
   readonly property string statusDetail: errorMessage !== "" ? "CLICK TO RETRY"
-    : (current.hasSignal
+    : (allTuned ? "C  START OVER"
+      : current.hasSignal
       ? current.note + current.octave + "  ·  "
         + (current.cents > 0 ? "+" : "") + current.cents.toFixed(0) + " CENTS"
       : (autoMode ? "AUTO DETECT" : "STRING " + (selectedIndex + 1)))
+  readonly property string progressText: root.tunedCount + " / 6 TUNED"
   readonly property string debugStatus: JSON.stringify({
     opened: root.opened,
     listening: root.listening,
@@ -61,6 +68,7 @@ Panel {
     stringIndex: root.current.hasSignal ? root.current.index : -1,
     cents: Math.round(root.current.cents * 10) / 10,
     locked: root.locked,
+    tuned: root.tuningProgress.tuned,
     frameMs: Math.round(root.frameMs * 10) / 10,
     pendingIndex: Number(root.pitchTracker.pendingIndex),
     pendingMs: Math.round(Number(root.pitchTracker.pendingMs)),
@@ -69,6 +77,7 @@ Panel {
 
   function open() {
     root.controller.show()
+    root.clearProgress()
     Qt.callLater(root.startListening)
   }
 
@@ -108,8 +117,32 @@ Panel {
 
   function selectString(index) {
     var normalized = Model.normalizedStringIndex(index, root.selectedIndex)
+    // Choosing a string means you intend to work on it, so its previous
+    // result is stale. If it is still in tune it re-confirms within a second.
+    root.tuningProgress = Model.clearTuned(root.tuningProgress, normalized)
     root.resetPitchTracking()
     persistSettings({ auto: false, stringIndex: normalized })
+  }
+
+  function clearProgress() {
+    advanceTimer.stop()
+    root.tuningProgress = Model.newTuningProgress()
+    root.resetPitchTracking()
+  }
+
+  // Called once, on the frame a hold turns into a confirmed result.
+  function completeString(index) {
+    root.tuningProgress = Model.markTuned(root.tuningProgress, index)
+    if (root.autoMode) return
+    // In manual mode nothing else would move you along, so hand over the next
+    // unfinished string — after a beat, so the confirmation is seen first.
+    if (Model.nextUntunedIndex(root.tuningProgress, index) >= 0)
+      advanceTimer.restart()
+  }
+
+  function advanceToNextString() {
+    var next = Model.nextUntunedIndex(root.tuningProgress, root.selectedIndex)
+    if (next >= 0) root.selectString(next)
   }
 
   function stepString(delta) {
@@ -146,6 +179,7 @@ Panel {
   }
 
   function stopListening() {
+    advanceTimer.stop()
     root.restartPending = false
     root.listening = false
     root.resetPitchTracking()
@@ -179,10 +213,20 @@ Panel {
     root.pitchSmoother = Model.smoothFrequency(
       root.pitchSmoother, root.pitchTracker.frequency, root.frameMs)
     root.frequency = root.pitchSmoother.frequency
+    var wasLocked = root.locked
     root.tuneLock = Model.trackTuneLock(
       root.tuneLock,
       Model.measurement(root.frequency, root.selectedIndex, root.autoMode),
       root.frameMs)
+    if (root.tuneLock.locked && !wasLocked)
+      root.completeString(root.tuneLock.index)
+  }
+
+  Timer {
+    id: advanceTimer
+    interval: 900
+    repeat: false
+    onTriggered: root.advanceToNextString()
   }
 
   Process {
@@ -238,6 +282,7 @@ Panel {
         if (text === "a" || text === "A") root.toggleAuto()
         else if (/^[1-6]$/.test(text)) root.selectString(parseInt(text) - 1)
         else if (text === "r" || text === "R") root.startListening()
+        else if (text === "c" || text === "C") root.clearProgress()
       }
 
       Flickable {
@@ -296,7 +341,20 @@ Panel {
               anchors.right: parent.right
               anchors.rightMargin: Style.space(16)
               anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.space(6)
+              spacing: Style.space(10)
+
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.progressText
+                textFormat: Text.PlainText
+                color: root.allTuned
+                  ? Style.selectedStateColor(root.contentForeground, root.contentAccent)
+                  : root.mutedForeground
+                font.family: root.contentFontFamily
+                font.pixelSize: Style.font.caption
+                font.letterSpacing: 0.8
+                font.bold: root.allTuned
+              }
 
               Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -450,6 +508,7 @@ Panel {
             activeIndex: root.current.hasSignal ? root.current.index : -1
             selectedIndex: root.selectedIndex
             autoMode: root.autoMode
+            tuned: root.tuningProgress.tuned
             accent: root.contentAccent
             foreground: root.contentForeground
             onStringPressed: function(index) { root.selectString(index) }
@@ -471,7 +530,7 @@ Panel {
 
             Text {
               anchors.centerIn: parent
-              text: "A  AUTO     1–6  STRING     R  RETRY     ESC  CLOSE"
+              text: "A  AUTO     1–6  STRING     C  RESET     R  RETRY     ESC  CLOSE"
               textFormat: Text.PlainText
               color: root.mutedForeground
               font.family: root.contentFontFamily

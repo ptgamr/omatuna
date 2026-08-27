@@ -10,6 +10,8 @@ Button {
 
   required property string note
   property int stringIndex: -1
+  // Confirmed in tune this session — the peg keeps its mark once you move on.
+  property bool tuned: false
 
   signal targetPressed(int stringIndex)
 
@@ -24,4 +26,18 @@ Button {
   radius: Style.cornerRadius
 
   onClicked: root.targetPressed(root.stringIndex)
+
+  Text {
+    visible: root.tuned
+    anchors.right: parent.right
+    anchors.top: parent.top
+    anchors.rightMargin: Style.space(5)
+    anchors.topMargin: Style.space(3)
+    text: "\u2713"
+    textFormat: Text.PlainText
+    color: Style.selectedStateColor(root.foreground, root.accent)
+    font.family: Style.font.family
+    font.pixelSize: Style.font.caption
+    font.bold: true
+  }
 }

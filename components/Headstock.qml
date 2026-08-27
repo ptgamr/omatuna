@@ -9,6 +9,8 @@ Item {
   property int activeIndex: -1
   property int selectedIndex: 0
   property bool autoMode: true
+  // Six flags, one per string, in string order.
+  property var tuned: [false, false, false, false, false, false]
   property color accent: Color.accent
   property color foreground: Color.popups.text
 
@@ -47,6 +49,7 @@ Item {
       selected: root.activeIndex === modelData
         || (!root.autoMode && root.selectedIndex === modelData)
       active: root.activeIndex === modelData
+      tuned: root.tuned[modelData] === true
       accent: root.accent
       foreground: root.foreground
       onTargetPressed: function(value) { root.stringPressed(value) }
@@ -66,6 +69,7 @@ Item {
       selected: root.activeIndex === modelData
         || (!root.autoMode && root.selectedIndex === modelData)
       active: root.activeIndex === modelData
+      tuned: root.tuned[modelData] === true
       accent: root.accent
       foreground: root.foreground
       onTargetPressed: function(value) { root.stringPressed(value) }

@@ -347,6 +347,65 @@ function trackTuneLock(state, result, frameMs) {
   }
 }
 
+// --- session progress -------------------------------------------------------
+// Which strings have been confirmed this session. Tuning a guitar is a loop
+// over six strings, not six unrelated readings, so the panel tracks where you
+// are in that loop and moves you along it.
+
+function newTuningProgress() {
+  return { tuned: [false, false, false, false, false, false] }
+}
+
+function withTuned(progress, index, value) {
+  var source = (progress && progress.tuned && progress.tuned.length === STRINGS.length)
+    ? progress.tuned : newTuningProgress().tuned
+  var target = Math.round(Number(index))
+  if (!isFinite(target) || target < 0 || target >= STRINGS.length)
+    return { tuned: source.slice() }
+
+  var tuned = source.slice()
+  tuned[target] = value === true
+  return { tuned: tuned }
+}
+
+function markTuned(progress, index) {
+  return withTuned(progress, index, true)
+}
+
+function clearTuned(progress, index) {
+  return withTuned(progress, index, false)
+}
+
+function isTuned(progress, index) {
+  var target = Math.round(Number(index))
+  if (!progress || !progress.tuned || !isFinite(target)) return false
+  return progress.tuned[target] === true
+}
+
+function tunedCount(progress) {
+  if (!progress || !progress.tuned) return 0
+  var total = 0
+  for (var i = 0; i < progress.tuned.length; i++)
+    if (progress.tuned[i] === true) total += 1
+  return total
+}
+
+function allTuned(progress) {
+  return tunedCount(progress) === STRINGS.length
+}
+
+// Walks forward from the string just finished, wrapping, so the panel hands
+// you the next thing to do rather than sitting on a completed string.
+function nextUntunedIndex(progress, fromIndex) {
+  var start = Math.round(Number(fromIndex))
+  if (!isFinite(start) || start < 0 || start >= STRINGS.length) start = -1
+  for (var step = 1; step <= STRINGS.length; step++) {
+    var candidate = (start + step + STRINGS.length) % STRINGS.length
+    if (!isTuned(progress, candidate)) return candidate
+  }
+  return -1
+}
+
 function statusText(result, listening, errorText) {
   var error = String(errorText || "").trim()
   if (error !== "") return error

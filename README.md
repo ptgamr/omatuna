@@ -10,7 +10,12 @@ The panel includes:
 
 - automatic standard-tuning string detection (`E2 A2 D3 G3 B3 E4`)
 - manual string selection from the six headstock buttons
-- an animated ±50-cent pitch gauge with flat/sharp guidance
+- a ±50-cent pitch gauge that tracks at 23 readings a second, with the
+  needle colour showing convergence over the last 25 cents and a chevron
+  pointing the way back to centre
+- hold-to-confirm tuning: a reading has to stay inside 5 cents for 700ms
+  before it counts, so plucking through the target does not read as success
+- per-string progress with auto-advance to the next unfinished string
 - a polished transparent headstock asset with realistic wood and hardware
 - a friendly no-microphone/retry state
 - persistent auto/manual mode and selected string
@@ -44,8 +49,12 @@ omarchy restart shell
 - Click the `♪` bar widget to open or close the tuner.
 - Play any string in **AUTO** mode.
 - Click a string button, press `1`–`6`, or use the arrow keys for manual mode.
+- Hold a string inside the in-tune band until the bar under the needle fills;
+  the peg is then marked `✓` and, in manual mode, the tuner moves to the next
+  unfinished string.
 - Press `A` or `Enter` to toggle auto mode.
-- Press `R` to retry microphone capture and `Esc` to close.
+- Press `C` to start the pass over, `R` to retry microphone capture, and `Esc`
+  to close. Progress resets each time the panel is opened.
 
 The panel can also be controlled over Omarchy shell IPC:
 
