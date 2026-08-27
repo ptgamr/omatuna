@@ -159,6 +159,64 @@ assert.equal(context.measurement(0, 2, true).hasSignal, false)
 assert.equal(context.statusText(null, true, ""), "Play any string")
 assert.equal(context.statusText(null, false, ""), "Tuner paused")
 
+// --- hold-to-confirm lock ---------------------------------------------------
+
+function holdFor(lock, cents, ms, index) {
+  const frames = Math.round(ms / FRAME)
+  for (let i = 0; i < frames; i++)
+    lock = context.trackTuneLock(lock, {
+      hasSignal: true, index: index === undefined ? 1 : index, cents: cents
+    }, FRAME)
+  return lock
+}
+
+// Passing through the target on the way past must not read as a result.
+let lock = holdFor(context.newTuneLock(), 1, 200)
+assert.equal(lock.locked, false, "a brief pass through the band is not a lock")
+assert.ok(lock.progress > 0 && lock.progress < 1, "the wait is reported as progress")
+
+lock = holdFor(lock, 1, 600)
+assert.equal(lock.locked, true, "holding inside the band locks")
+assert.equal(lock.progress, 1)
+
+// Once locked, small drift must not make the display chatter, but a real
+// move away releases it.
+lock = holdFor(lock, 7, 200)
+assert.equal(lock.locked, true, "drift inside the release band holds the lock")
+lock = holdFor(lock, 14, FRAME)
+assert.equal(lock.locked, false, "moving out of the release band releases it")
+assert.equal(lock.progress, 0)
+
+// A hold on one string does not carry over to the next.
+let carried = holdFor(context.newTuneLock(), 1, 800, 1)
+assert.equal(carried.locked, true)
+carried = context.trackTuneLock(carried, { hasSignal: true, index: 2, cents: 1 }, FRAME)
+assert.equal(carried.locked, false, "a new string restarts the hold")
+assert.equal(carried.index, 2)
+
+// Losing the signal clears it.
+assert.equal(
+  context.trackTuneLock(carried, { hasSignal: false }, FRAME).locked, false)
+
+// The hold is wall time, so it survives a change of frame rate.
+let slowLock = context.newTuneLock()
+for (let i = 0; i < 4; i++)
+  slowLock = context.trackTuneLock(slowLock, { hasSignal: true, index: 0, cents: 0 }, 200)
+assert.equal(slowLock.locked, true, "800ms of hold locks at any frame rate")
+
+// Closeness rises continuously as the reading converges.
+assert.equal(context.measurement(110, 1, false).closeness, 1)
+const approaching = [20, 12, 6, 2].map(
+  c => context.measurement(110 * Math.pow(2, c / 1200), 1, false).closeness)
+for (let i = 1; i < approaching.length; i++)
+  assert.ok(approaching[i] > approaching[i - 1], "closeness rises on approach")
+assert.equal(context.measurement(110 * Math.pow(2, 40 / 1200), 1, false).closeness, 0)
+assert.equal(context.measurement(0, 1, false).closeness, 0)
+
+// The in-tune band is the one the lock enters on.
+assert.equal(context.measurement(110 * Math.pow(2, 4 / 1200), 1, false).inTune, true)
+assert.equal(context.measurement(110 * Math.pow(2, 6 / 1200), 1, false).inTune, false)
+
 const parsed = context.parseCaptureLine('{"state":"listening","frequency":110,"level":0.2,"clarity":0.9}')
 assert.equal(parsed.frequency, 110)
 assert.equal(parsed.state, "listening")

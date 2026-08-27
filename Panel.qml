@@ -26,6 +26,7 @@ Panel {
   readonly property int selectedIndex: Model.normalizedStringIndex(setting("stringIndex", 0), 0)
   property var pitchTracker: Model.newPitchTracker()
   property var pitchSmoother: Model.newPitchSmoother()
+  property var tuneLock: Model.newTuneLock()
   // Reported by the capture helper's ready message so every time-based
   // threshold stays correct if the helper's window/hop is ever retuned.
   property real frameMs: Model.defaultFrameMs()
@@ -39,8 +40,11 @@ Panel {
   property string errorMessage: ""
   readonly property var current: Model.measurement(frequency, selectedIndex, autoMode)
   readonly property string statusText: Model.statusText(current, listening, errorMessage)
+  readonly property bool locked: tuneLock.locked === true
   readonly property string statusMode: errorMessage !== "" ? "MICROPHONE"
-    : (current.inTune ? "IN TUNE" : (current.hasSignal ? "ADJUST" : "READY"))
+    : (locked ? "IN TUNE"
+      : (current.inTune ? "HOLD IT"
+        : (current.hasSignal ? "ADJUST" : "READY")))
   readonly property string statusDetail: errorMessage !== "" ? "CLICK TO RETRY"
     : (current.hasSignal
       ? current.note + current.octave + "  ·  "
@@ -55,6 +59,8 @@ Panel {
     note: root.current.note,
     octave: root.current.octave,
     stringIndex: root.current.hasSignal ? root.current.index : -1,
+    cents: Math.round(root.current.cents * 10) / 10,
+    locked: root.locked,
     frameMs: Math.round(root.frameMs * 10) / 10,
     pendingIndex: Number(root.pitchTracker.pendingIndex),
     pendingMs: Math.round(Number(root.pitchTracker.pendingMs)),
@@ -114,6 +120,7 @@ Panel {
   function resetPitchTracking() {
     root.pitchTracker = Model.newPitchTracker()
     root.pitchSmoother = Model.newPitchSmoother()
+    root.tuneLock = Model.newTuneLock()
     root.rawFrequency = 0
     root.frequency = 0
     root.clarity = 0
@@ -172,6 +179,10 @@ Panel {
     root.pitchSmoother = Model.smoothFrequency(
       root.pitchSmoother, root.pitchTracker.frequency, root.frameMs)
     root.frequency = root.pitchSmoother.frequency
+    root.tuneLock = Model.trackTuneLock(
+      root.tuneLock,
+      Model.measurement(root.frequency, root.selectedIndex, root.autoMode),
+      root.frameMs)
   }
 
   Process {
@@ -323,6 +334,9 @@ Panel {
             cents: root.current.gaugeCents
             hasSignal: root.current.hasSignal
             inTune: root.current.inTune
+            closeness: root.current.closeness
+            lockProgress: Number(root.tuneLock.progress)
+            locked: root.locked
             note: root.current.note
             frequency: root.current.frequency
             accent: root.contentAccent
@@ -343,11 +357,11 @@ Panel {
               anchors.topMargin: Style.space(7)
               anchors.bottomMargin: Style.space(9)
               radius: Style.cornerRadius
-              color: root.current.inTune
+              color: root.locked
                 ? Style.selectedFillFor(root.contentForeground, root.contentAccent)
                 : Style.normalFillFor(root.contentForeground, root.contentAccent)
               borderSpec: Border.controlSpec(
-                root.current.inTune ? "selected" : "normal",
+                root.locked ? "selected" : "normal",
                 root.errorMessage !== "" ? Color.urgent : root.contentForeground,
                 root.errorMessage !== "" ? Color.urgent : root.contentAccent,
                 Color.urgent)
@@ -363,7 +377,7 @@ Panel {
                   text: root.statusMode
                   textFormat: Text.PlainText
                   color: root.errorMessage !== "" ? Color.urgent
-                    : (root.current.inTune
+                    : (root.locked
                       ? Style.selectedStateColor(root.contentForeground, root.contentAccent)
                       : root.contentAccent)
                   font.family: root.contentFontFamily

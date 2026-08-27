@@ -29,6 +29,14 @@ var DEFAULT_FRAME_MS = 1000 * 2048 / 48000
 var SMOOTH_TIME_MS = 160
 var SMOOTH_SNAP_CENTS = 45
 
+// A single frame inside the in-tune band is not a result — plucking through
+// the target trips it. A reading has to stay there before the tuner commits,
+// and once it has, it is released on a wider band so it cannot chatter.
+var IN_TUNE_CENTS = 5
+var NEAR_TUNE_CENTS = 25
+var LOCK_RELEASE_CENTS = 9
+var LOCK_HOLD_MS = 700
+
 function standardStrings() {
   return STRINGS.map(function(value) {
     return {
@@ -284,6 +292,7 @@ function measurement(frequency, selectedIndex, autoMode) {
       targetFrequency: 0,
       cents: 0,
       gaugeCents: 0,
+      closeness: 0,
       inTune: false,
       direction: "waiting"
     }
@@ -304,8 +313,37 @@ function measurement(frequency, selectedIndex, autoMode) {
     targetFrequency: target.frequency,
     cents: cents,
     gaugeCents: clamp(cents, -50, 50),
-    inTune: absoluteCents <= 3,
-    direction: absoluteCents <= 3 ? "in-tune" : (cents < 0 ? "up" : "down")
+    // 0 well away from the target, 1 on it. Lets the gauge show convergence
+    // continuously instead of only announcing the result at the end.
+    closeness: 1 - clamp(absoluteCents / NEAR_TUNE_CENTS, 0, 1),
+    inTune: absoluteCents <= IN_TUNE_CENTS,
+    direction: absoluteCents <= IN_TUNE_CENTS
+      ? "in-tune" : (cents < 0 ? "up" : "down")
+  }
+}
+
+function newTuneLock() {
+  return { index: -1, heldMs: 0, progress: 0, locked: false }
+}
+
+function trackTuneLock(state, result, frameMs) {
+  var current = state && typeof state === "object" ? state : newTuneLock()
+  if (!result || !result.hasSignal) return newTuneLock()
+
+  var index = Number(result.index)
+  var locked = current.locked === true && Number(current.index) === index
+  if (Number(current.index) !== index) locked = false
+
+  var band = locked ? LOCK_RELEASE_CENTS : IN_TUNE_CENTS
+  if (Math.abs(Number(result.cents) || 0) > band) return newTuneLock()
+
+  var held = (Number(current.index) === index ? Number(current.heldMs || 0) : 0)
+    + frameInterval(frameMs)
+  return {
+    index: index,
+    heldMs: held,
+    progress: clamp(held / LOCK_HOLD_MS, 0, 1),
+    locked: held >= LOCK_HOLD_MS
   }
 }
 

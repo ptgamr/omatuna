@@ -8,6 +8,12 @@ Item {
   property real cents: 0
   property bool hasSignal: false
   property bool inTune: false
+  // 0 well away from the target, 1 on it.
+  property real closeness: 0
+  // 0..1 while a reading is being held inside the in-tune band; `locked` once
+  // it has been held long enough to count.
+  property real lockProgress: 0
+  property bool locked: false
   property string note: "–"
   property real frequency: 0
   property color accent: Color.accent
@@ -15,12 +21,33 @@ Item {
   property color muted: Util.alpha(Color.popups.text, 0.55)
   property string fontFamily: Style.font.family
 
+  // The needle and the cents readout are driven from one animated value so
+  // they always agree; animating only the needle made the number jump ahead.
+  property real displayCents: cents
+  Behavior on displayCents {
+    NumberAnimation { duration: 80; easing.type: Easing.OutCubic }
+  }
+  property real displayCloseness: hasSignal ? closeness : 0
+  Behavior on displayCloseness {
+    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+  }
+
+  function blend(from, to, amount) {
+    var k = Math.max(0, Math.min(1, amount))
+    return Qt.rgba(from.r + (to.r - from.r) * k,
+                   from.g + (to.g - from.g) * k,
+                   from.b + (to.b - from.b) * k,
+                   from.a + (to.a - from.a) * k)
+  }
+
   readonly property real markerTravel: Math.max(0, width / 2 - Style.space(58))
   readonly property real markerX: width / 2
-    + Math.max(-50, Math.min(50, cents)) / 50 * markerTravel
-  readonly property color stateColor: inTune
-    ? Style.selectedStateColor(foreground, accent)
-    : foreground
+    + Math.max(-50, Math.min(50, displayCents)) / 50 * markerTravel
+  readonly property color tunedColor: Style.selectedStateColor(foreground, accent)
+  // Converging is visible as colour, not only as a number, so the last few
+  // cents can be found without reading the display.
+  readonly property color stateColor: !hasSignal ? muted
+    : blend(foreground, tunedColor, displayCloseness)
 
   Canvas {
     id: grid
@@ -89,7 +116,7 @@ Item {
     height: Style.space(88)
 
     Behavior on x {
-      NumberAnimation { duration: 105; easing.type: Easing.OutCubic }
+      NumberAnimation { duration: 80; easing.type: Easing.OutCubic }
     }
 
     BorderSurface {
@@ -122,7 +149,8 @@ Item {
         Text {
           visible: root.hasSignal
           anchors.horizontalCenter: parent.horizontalCenter
-          text: (root.cents > 0 ? "+" : "") + root.cents.toFixed(0) + "¢"
+          text: (root.displayCents > 0 ? "+" : "")
+            + root.displayCents.toFixed(0) + "¢"
           textFormat: Text.PlainText
           color: root.stateColor
           font.family: root.fontFamily
@@ -131,13 +159,65 @@ Item {
       }
     }
 
+    // Fills while the reading is held inside the in-tune band, so the wait
+    // before the tuner commits is visible rather than a dead pause.
+    Item {
+      anchors.bottom: readout.bottom
+      anchors.horizontalCenter: parent.horizontalCenter
+      anchors.bottomMargin: Style.space(4)
+      width: readout.width - Style.space(16)
+      height: Math.max(1, Style.space(3))
+      visible: root.hasSignal && root.lockProgress > 0 && !root.locked
+
+      Rectangle {
+        anchors.fill: parent
+        color: Util.alpha(root.foreground, 0.15)
+        radius: Style.cornerRadius > 0 ? height / 2 : 0
+      }
+
+      Rectangle {
+        width: parent.width * Math.max(0, Math.min(1, root.lockProgress))
+        height: parent.height
+        color: root.tunedColor
+        radius: Style.cornerRadius > 0 ? height / 2 : 0
+        Behavior on width {
+          NumberAnimation { duration: 80; easing.type: Easing.OutCubic }
+        }
+      }
+    }
+
     Rectangle {
       anchors.top: readout.bottom
       anchors.horizontalCenter: parent.horizontalCenter
-      width: Math.max(1, Style.space(2))
+      width: Math.max(1, Style.space(root.locked ? 4 : 2))
       height: Style.space(14)
       color: root.stateColor
       radius: Style.cornerRadius > 0 ? width / 2 : 0
+      Behavior on width {
+        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+      }
+    }
+  }
+
+  // Which way to turn the peg, placed at the needle rather than in a caption
+  // elsewhere on the panel. It points at centre and fades out as you arrive.
+  Text {
+    id: directionArrow
+    readonly property bool pointsRight: root.displayCents < 0
+    readonly property real gap: Style.space(6)
+    x: pointsRight ? marker.x + marker.width + gap
+                   : marker.x - width - gap
+    y: marker.y + (readout.height - height) / 2
+    text: pointsRight ? "\u25B6" : "\u25C0"
+    textFormat: Text.PlainText
+    color: root.stateColor
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.display
+    opacity: root.hasSignal && !root.inTune
+      ? 0.3 + 0.7 * (1 - root.displayCloseness) : 0
+
+    Behavior on opacity {
+      NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
     }
   }
 
