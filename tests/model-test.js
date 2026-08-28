@@ -48,9 +48,36 @@ function feed(tracker, frequency, ms, forced) {
 let tracker = context.newPitchTracker()
 tracker = context.trackOpenString(tracker, 220.2, -1, FRAME)
 assert.equal(tracker.frequency, 0, "one frame is not enough to acquire")
-tracker = feed(tracker, 219.9, 120)
+tracker = feed(tracker, 219.9, 40)
 assert.equal(tracker.stableIndex, 1, "acquires within the acquire window")
 assert.ok(Math.abs(tracker.frequency - 109.95) < 0.01)
+
+// Manual mode must be able to build a pending candidate. Resetting an empty
+// tracker merely because the selected string is forced used to make this
+// impossible: every frame became a new first frame.
+let manualA = context.newPitchTracker()
+manualA = context.trackOpenString(manualA, 110.1, 1, FRAME)
+assert.equal(manualA.stableIndex, -1)
+manualA = context.trackOpenString(manualA, 109.9, 1, FRAME)
+assert.equal(manualA.stableIndex, 1, "manual selection acquires normally")
+
+// A headset may suppress a couple of hops inside a pluck. Keep the pending
+// pitch through a short gap, while still requiring a second agreeing frame.
+let sparseA = context.newPitchTracker()
+sparseA = context.trackOpenString(sparseA, 110.1, -1, FRAME)
+sparseA = context.trackOpenString(sparseA, 0, -1, FRAME)
+sparseA = context.trackOpenString(sparseA, 0, -1, FRAME)
+assert.equal(sparseA.pendingIndex, 1)
+assert.equal(sparseA.frequency, 0, "a gap alone never promotes a candidate")
+sparseA = context.trackOpenString(sparseA, 109.9, -1, FRAME)
+assert.equal(sparseA.stableIndex, 1, "agreeing frames bridge a short dropout")
+
+let expiredA = context.newPitchTracker()
+expiredA = context.trackOpenString(expiredA, 110, -1, FRAME)
+expiredA = feed(expiredA, 0, 200)
+assert.equal(expiredA.pendingIndex, -1, "a stale pending pitch expires")
+expiredA = context.trackOpenString(expiredA, 110, -1, FRAME)
+assert.equal(expiredA.stableIndex, -1, "expiry still requires two new frames")
 
 // A note that has decayed away is held briefly, then released.
 let decaying = feed(tracker, 0, 400)
@@ -139,6 +166,11 @@ assert.ok(Math.abs(context.centsBetween(lowStep.frequency, 82.4069)
 assert.equal(context.smoothFrequency({ frequency: 110 }, 0, FRAME).frequency, 0)
 assert.equal(context.smoothFrequency(null, 110, FRAME).frequency, 110,
   "the first reading is adopted outright")
+
+assert.equal(context.inputActivity(0.0002), 0, "measured room floor stays quiet")
+assert.ok(context.inputActivity(0.001) > 0.3, "a quiet pluck is visibly acknowledged")
+assert.equal(context.inputActivity(0.006), 1)
+assert.equal(context.inputActivity(1), 1)
 
 const exact = context.measurement(110, 0, true)
 assert.equal(exact.index, 1)

@@ -35,6 +35,7 @@ Panel {
   property real rawFrequency: 0
   property real frequency: 0
   property real inputLevel: 0
+  readonly property real inputActivity: Model.inputActivity(inputLevel)
   property real clarity: 0
   property bool listening: false
   property bool expectedStop: false
@@ -72,7 +73,18 @@ Panel {
     frameMs: Math.round(root.frameMs * 10) / 10,
     pendingIndex: Number(root.pitchTracker.pendingIndex),
     pendingMs: Math.round(Number(root.pitchTracker.pendingMs)),
-    missedMs: Math.round(Number(root.pitchTracker.missedMs))
+    pendingMissedMs: Math.round(Number(root.pitchTracker.pendingMissedMs)),
+    missedMs: Math.round(Number(root.pitchTracker.missedMs)),
+    gauge: {
+      hasSignal: pitchGauge.hasSignal,
+      visible: pitchGauge.visible,
+      width: Math.round(pitchGauge.width),
+      height: Math.round(pitchGauge.height),
+      markerOpacity: Math.round(pitchGauge.debugMarkerOpacity * 100) / 100,
+      markerX: Math.round(pitchGauge.debugMarkerX),
+      historyPoints: pitchGauge.debugHistoryPoints,
+      timerRunning: pitchGauge.debugTimerRunning
+    }
   })
 
   function open() {
@@ -387,17 +399,22 @@ Panel {
           }
 
           PitchGauge {
+            id: pitchGauge
             width: parent.width
-            height: Style.space(184)
+            height: Style.space(240)
             cents: root.current.gaugeCents
             hasSignal: root.current.hasSignal
             inTune: root.current.inTune
             closeness: root.current.closeness
             lockProgress: Number(root.tuneLock.progress)
             locked: root.locked
+            stringIndex: root.current.hasSignal ? root.current.index : -1
             note: root.current.note
+            octave: root.current.octave
             frequency: root.current.frequency
+            activity: root.inputActivity
             accent: root.contentAccent
+            urgent: Color.urgent
             foreground: root.contentForeground
             muted: root.mutedForeground
             fontFamily: root.contentFontFamily
@@ -483,7 +500,7 @@ Panel {
                   }
 
                   Rectangle {
-                    width: parent.width * Math.max(0, Math.min(1, root.inputLevel * 5))
+                    width: parent.width * root.inputActivity
                     height: parent.height
                     color: root.contentAccent
                     radius: Style.cornerRadius > 0 ? height / 2 : 0

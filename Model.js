@@ -17,10 +17,22 @@ var TRACK_PENDING_CENTS = 35
 // frame rate is a tuning knob, and frame-counted thresholds silently change
 // meaning whenever it moves. Every caller passes the frame interval it is
 // actually receiving, so these read the same at any rate.
-var TRACK_ACQUIRE_MS = 120
+// Two consistent 42.7ms frames are enough to show the first reading. Switching
+// an already-tracked string remains deliberately slower below.
+var TRACK_ACQUIRE_MS = 80
 var TRACK_SWITCH_MS = 200
 var TRACK_HOLD_MS = 600
+// Bluetooth speech processing occasionally suppresses one or two analysis
+// hops inside an otherwise steady pluck. Preserve an unconfirmed candidate
+// briefly across those gaps, but still require two agreeing pitch frames.
+var TRACK_PENDING_HOLD_MS = 180
 var DEFAULT_FRAME_MS = 1000 * 2048 / 48000
+
+// Calibrated from the live AirPods capture: the room floor sat around 0.0002
+// RMS and a normal classical-guitar pluck peaked around 0.006. Mapping that
+// tiny raw range here makes the UI acknowledge the sound immediately.
+var INPUT_LEVEL_FLOOR = 0.0004
+var INPUT_LEVEL_FULL = 0.006
 
 // Smoothing is adaptive rather than a fixed average. A fixed filter has to
 // choose between a steady needle and a responsive one; this one is heavy
@@ -101,19 +113,41 @@ function newPitchTracker() {
     pendingIndex: -1,
     pendingFrequency: 0,
     pendingMs: 0,
+    pendingMissedMs: 0,
     missedMs: 0
   }
 }
 
 function missedPitchTracker(state, frameMs) {
-  var missed = Number(state.missedMs || 0) + frameInterval(frameMs)
+  var interval = frameInterval(frameMs)
+  var stableIndex = Number(state.stableIndex)
+  var pendingIndex = Number(state.pendingIndex)
+
+  if (stableIndex < 0 && pendingIndex >= 0) {
+    var pendingMissed = Number(state.pendingMissedMs || 0) + interval
+    if (pendingMissed < TRACK_PENDING_HOLD_MS) {
+      return {
+        stableIndex: -1,
+        frequency: 0,
+        pendingIndex: pendingIndex,
+        pendingFrequency: Number(state.pendingFrequency || 0),
+        pendingMs: Number(state.pendingMs || 0),
+        pendingMissedMs: pendingMissed,
+        missedMs: 0
+      }
+    }
+    return newPitchTracker()
+  }
+
+  var missed = Number(state.missedMs || 0) + interval
   if (missed < TRACK_HOLD_MS) {
     return {
-      stableIndex: Number(state.stableIndex),
+      stableIndex: stableIndex,
       frequency: Number(state.frequency || 0),
       pendingIndex: -1,
       pendingFrequency: 0,
       pendingMs: 0,
+      pendingMissedMs: 0,
       missedMs: missed
     }
   }
@@ -192,7 +226,10 @@ function trackOpenString(state, frequency, forcedIndex, frameMs) {
   var hasForced = isFinite(forced) && forced >= 0 && forced < STRINGS.length
   var stableIndex = Number(current.stableIndex)
 
-  if (hasForced && stableIndex !== Math.round(forced)) {
+  // A manual selection should discard a different *stable* string. While the
+  // tracker is still empty, resetting here would erase its pending candidate
+  // on every frame and make manual-mode acquisition impossible.
+  if (hasForced && stableIndex >= 0 && stableIndex !== Math.round(forced)) {
     current = newPitchTracker()
     stableIndex = -1
   }
@@ -210,6 +247,7 @@ function trackOpenString(state, frequency, forcedIndex, frameMs) {
       pendingIndex: -1,
       pendingFrequency: 0,
       pendingMs: 0,
+      pendingMissedMs: 0,
       missedMs: 0
     }
   }
@@ -238,6 +276,7 @@ function trackOpenString(state, frequency, forcedIndex, frameMs) {
       pendingIndex: -1,
       pendingFrequency: 0,
       pendingMs: 0,
+      pendingMissedMs: 0,
       missedMs: 0
     }
   }
@@ -248,8 +287,19 @@ function trackOpenString(state, frequency, forcedIndex, frameMs) {
     pendingIndex: pendingIndex,
     pendingFrequency: pendingFrequency,
     pendingMs: pendingMs,
+    pendingMissedMs: 0,
     missedMs: 0
   }
+}
+
+function inputActivity(level) {
+  var value = Number(level)
+  if (!isFinite(value) || value <= INPUT_LEVEL_FLOOR) return 0
+  var normalized = clamp(
+    (value - INPUT_LEVEL_FLOOR) / (INPUT_LEVEL_FULL - INPUT_LEVEL_FLOOR), 0, 1)
+  // Low-level acoustic input benefits from a perceptual curve; a square root
+  // keeps a quiet pluck visible without moving the measured noise floor.
+  return Math.sqrt(normalized)
 }
 
 function newPitchSmoother() {

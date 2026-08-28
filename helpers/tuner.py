@@ -21,8 +21,18 @@ DEFAULT_WINDOW = 4_096
 DEFAULT_HOP = 2_048
 MIN_FREQUENCY = 65.0
 MAX_FREQUENCY = 420.0
-SILENCE_RMS = 0.006
+# The live classical-guitar capture on the target machine peaked around
+# 0.0056 RMS while the median room floor was 0.0002. The old 0.006 gate could
+# therefore reject an entire normal pluck before YIN ever saw it. Clarity is
+# still the second gate, so this lower level admits quiet strings without
+# treating broadband room noise as pitch.
+SILENCE_RMS = 0.001
 YIN_THRESHOLD = 0.16
+# Bluetooth headset microphones are speech-processed and produced guitar
+# frames around 0.28-0.60 in the live capture. Broadband room noise measured
+# about 0.17; the consumer still requires two consistent, open-string-range
+# frames before presenting a new note.
+MIN_CLARITY = 0.25
 
 # Just wide enough to drop a single octave-flipped estimate. Steadying the
 # reading is the consumer's job: a median long enough to be smooth is also
@@ -72,7 +82,8 @@ def decimate(samples: Sequence[float], factor: int = 4) -> list[float]:
 
 def detect_pitch(samples: Sequence[float], sample_rate: int = DEFAULT_RATE,
                  min_frequency: float = MIN_FREQUENCY,
-                 max_frequency: float = MAX_FREQUENCY) -> tuple[float, float]:
+                 max_frequency: float = MAX_FREQUENCY,
+                 min_clarity: float = MIN_CLARITY) -> tuple[float, float]:
     """Return (frequency, clarity) using a compact YIN-style estimator."""
     if len(samples) < 1_024:
         return 0.0, 0.0
@@ -117,7 +128,7 @@ def detect_pitch(samples: Sequence[float], sample_rate: int = DEFAULT_RATE,
         tau = min(range(min_tau, max_tau + 1), key=cumulative.__getitem__)
 
     clarity = 1.0 - cumulative[tau]
-    if clarity < 0.55:
+    if clarity < min_clarity:
         return 0.0, max(0.0, clarity)
 
     refined_tau = float(tau)

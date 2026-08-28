@@ -10,12 +10,16 @@ The panel includes:
 
 - automatic standard-tuning string detection (`E2 A2 D3 G3 B3 E4`)
 - manual string selection from the six headstock buttons
-- a ±50-cent pitch gauge that tracks at 23 readings a second, with the
-  needle colour showing convergence over the last 25 cents and a chevron
-  pointing the way back to centre
+- a live ±50-cent pitch-history trace that tracks at 23 readings a second,
+  preserving the last 2.6 seconds so you can see whether the string is
+  actually converging instead of chasing a single jumping number
+- an urgent-to-accent trail, direction pill, centred note rail, and a current
+  reading marker that changes into a check when the hold is confirmed
 - hold-to-confirm tuning: a reading has to stay inside 5 cents for 700ms
   before it counts, so plucking through the target does not read as success
 - per-string progress with auto-advance to the next unfinished string
+- linked string and tuning-peg highlights, with completed strings retained as
+  accent outlines throughout the pass
 - a polished transparent headstock asset with realistic wood and hardware
 - a friendly no-microphone/retry state
 - persistent auto/manual mode and selected string

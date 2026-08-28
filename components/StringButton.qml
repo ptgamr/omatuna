@@ -17,15 +17,45 @@ Button {
 
   width: Style.space(52)
   height: Style.space(52)
-  text: root.note
+  text: ""
   bordered: true
   focusable: false
   horizontalPadding: 0
   verticalPadding: 0
   fontSize: Style.font.heading
   radius: Style.cornerRadius
+  scale: root.active ? 1.06 : 1
+  color: root.active ? root.foreground
+    : (root.hot
+      ? Style.hoverFillFor(root.foreground, root.accent)
+      : root.selected
+      ? Style.selectedFillFor(root.foreground, root.accent)
+      : Style.normalFillFor(root.foreground, root.accent))
+  borderSpec: root.active
+    ? Border.flat(root.foreground, Math.max(1, Style.normalBorderWidth))
+    : (root.hot
+      ? Border.controlSpec("hover-cursor", root.foreground, root.accent)
+      : root.tuned
+      ? Border.flat(root.accent, Math.max(1, Style.normalBorderWidth))
+      : Border.controlSpec(root.selected ? "selected" : "normal",
+                           root.foreground, root.accent))
+
+  Behavior on scale {
+    NumberAnimation { duration: 150; easing.type: Easing.OutBack }
+  }
 
   onClicked: root.targetPressed(root.stringIndex)
+
+  Text {
+    anchors.centerIn: parent
+    text: root.note
+    textFormat: Text.PlainText
+    color: root.active ? Color.popups.background
+      : (root.selected ? root.accent : root.foreground)
+    font.family: Style.font.family
+    font.pixelSize: Style.font.heading
+    font.bold: root.active || root.selected
+  }
 
   Text {
     visible: root.tuned
@@ -35,7 +65,7 @@ Button {
     anchors.topMargin: Style.space(3)
     text: "\u2713"
     textFormat: Text.PlainText
-    color: Style.selectedStateColor(root.foreground, root.accent)
+    color: root.active ? Color.popups.background : root.accent
     font.family: Style.font.family
     font.pixelSize: Style.font.caption
     font.bold: true

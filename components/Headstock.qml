@@ -20,6 +20,32 @@ Item {
   readonly property int targetTop: Style.space(56)
   readonly property int targetStep: Style.space(76)
 
+  component PegHighlight: Rectangle {
+    required property int stringIndex
+    required property int rowIndex
+    required property bool leftSide
+
+    readonly property bool highlighted: root.activeIndex === stringIndex
+
+    x: leftSide
+      ? instrument.x + Style.space(32)
+      : instrument.x + instrument.width - Style.space(76)
+    y: root.targetTop + rowIndex * root.targetStep + Style.space(9)
+    width: Style.space(44)
+    height: Style.space(34)
+    z: instrument.z + 1
+    // This is light cast onto a physical tuning key, not a themed control,
+    // so it follows the peg's oval silhouette rather than cornerRadius.
+    radius: height / 2
+    color: Util.alpha(root.foreground, highlighted ? 0.24 : 0)
+    border.width: 0
+    opacity: highlighted ? 1 : 0
+    scale: highlighted ? 1 : 0.82
+
+    Behavior on opacity { NumberAnimation { duration: 120 } }
+    Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
+  }
+
   Image {
     id: instrument
     anchors.top: parent.top
@@ -35,6 +61,28 @@ Item {
     smooth: true
     mipmap: true
     asynchronous: true
+  }
+
+  Repeater {
+    model: [2, 1, 0]
+    delegate: PegHighlight {
+      required property int index
+      required property int modelData
+      stringIndex: modelData
+      rowIndex: index
+      leftSide: true
+    }
+  }
+
+  Repeater {
+    model: [3, 4, 5]
+    delegate: PegHighlight {
+      required property int index
+      required property int modelData
+      stringIndex: modelData
+      rowIndex: index
+      leftSide: false
+    }
   }
 
   Repeater {

@@ -1,6 +1,7 @@
 import importlib.util
 import math
 import pathlib
+import random
 import unittest
 
 
@@ -42,6 +43,37 @@ class PitchDetectionTests(unittest.TestCase):
 
     def test_rejects_silence(self):
         self.assertEqual(TUNER.detect_pitch([0.0] * 8_192), (0.0, 0.0))
+
+    def test_detects_a_quiet_classical_guitar_level(self):
+        frequency, clarity = TUNER.detect_pitch(sine(110.0, amplitude=0.002))
+        self.assertGreater(clarity, 0.9)
+        self.assertLess(abs(1200 * math.log2(frequency / 110.0)), 2.0)
+
+    def test_rejects_the_measured_room_floor(self):
+        self.assertEqual(
+            TUNER.detect_pitch(sine(110.0, amplitude=0.0002)),
+            (0.0, 0.0),
+        )
+
+    def test_accepts_a_speech_processed_quiet_tone(self):
+        rng = random.Random(7)
+        samples = [
+            0.001 * math.sin(2 * math.pi * 110.0 * index / 48_000)
+            + rng.uniform(-0.003, 0.003)
+            for index in range(4_096)
+        ]
+        frequency, clarity = TUNER.detect_pitch(samples)
+        self.assertGreater(clarity, TUNER.MIN_CLARITY)
+        self.assertLess(clarity, 0.55)
+        self.assertLess(abs(1200 * math.log2(frequency / 110.0)), 60.0)
+
+    def test_rejects_broadband_room_noise(self):
+        rng = random.Random(7)
+        frequency, clarity = TUNER.detect_pitch(
+            [rng.uniform(-0.003, 0.003) for _ in range(4_096)]
+        )
+        self.assertEqual(frequency, 0.0)
+        self.assertLess(clarity, TUNER.MIN_CLARITY)
 
     def test_rejects_too_short_input(self):
         self.assertEqual(TUNER.detect_pitch(sine(110, samples=512)), (0.0, 0.0))
